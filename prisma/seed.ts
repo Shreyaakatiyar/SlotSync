@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../generated/prisma/client";
+import { hashPassword } from "../lib/auth/password";
 
 const connectionString = `${process.env.DATABASE_URL}`;
 const adapter = new PrismaPg({ connectionString });
@@ -14,11 +15,13 @@ async function main() {
   await prisma.business.deleteMany();
   await prisma.user.deleteMany();
 
+  const passwordHash = await hashPassword("password123");
+
   const owner = await prisma.user.create({
     data: {
       email: "owner@slotsync.dev",
       name: "Demo Owner",
-      passwordHash: "placeholder-until-phase-2",
+      passwordHash,
       role: "OWNER",
     },
   });
@@ -27,7 +30,7 @@ async function main() {
     data: {
       email: "customer@slotsync.dev",
       name: "Demo Customer",
-      passwordHash: "placeholder-until-phase-2",
+      passwordHash,
     },
   });
 
