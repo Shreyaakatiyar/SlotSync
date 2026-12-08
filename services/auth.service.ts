@@ -1,20 +1,12 @@
 import { ApiError } from "@/lib/api/errors";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { prisma } from "@/lib/prisma";
+import { isUniqueViolation } from "@/lib/db-errors";
 import type { LoginInput, SignupInput } from "@/lib/validations/auth";
 
 const userSelect = { id: true, email: true, name: true, role: true } as const;
 
 const dummyHash = hashPassword("this-is-not-a-real-password");
-
-function isUniqueViolation(error: unknown) {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code?: string }).code === "P2002"
-  );
-}
 
 export async function signUp(input: SignupInput) {
   const passwordHash = await hashPassword(input.password);
