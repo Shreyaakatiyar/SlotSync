@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import { Button } from "@/components/ui/button";
+import { ServiceBookingCard } from "@/components/booking/service-booking-card";
 import {
   Card,
   CardContent,
@@ -9,12 +9,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { ApiError } from "@/lib/api/errors";
-import {
-  DAY_NAMES,
-  DISPLAY_DAY_ORDER,
-  formatMoney,
-  formatTimeLabel,
-} from "@/lib/format";
+import { DAY_NAMES, DISPLAY_DAY_ORDER, formatTimeLabel } from "@/lib/format";
 import { getPublicBusiness } from "@/services/business.service";
 
 type Props = { params: Promise<{ slug: string }> };
@@ -72,18 +67,12 @@ export default async function PublicBusinessPage({ params }: Props) {
             </p>
           ) : (
             business.services.map((service) => (
-              <Card key={service.id}>
-                <CardHeader className="flex-row items-start justify-between gap-4">
-                  <div className="space-y-1">
-                    <CardTitle>{service.name}</CardTitle>
-                    <CardDescription>
-                      {service.durationMinutes} min ·{" "}
-                      {formatMoney(service.priceMinor, service.currency)}
-                    </CardDescription>
-                  </div>
-                  <Button disabled>Book (soon)</Button>
-                </CardHeader>
-              </Card>
+              <ServiceBookingCard
+                key={service.id}
+                slug={business.slug}
+                timezone={business.timezone}
+                service={service}
+              />
             ))
           )}
         </section>

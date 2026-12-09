@@ -8,22 +8,12 @@ import {
 } from "@/components/ui/card";
 import { requirePageUser } from "@/lib/auth/page-guards";
 import { listBusinesses } from "@/services/business.service";
+import { redirect } from "next/navigation";
 
 export default async function DashboardPage() {
   const user = await requirePageUser();
 
-  if (user.role !== "OWNER") {
-    return (
-      <div className="space-y-2">
-        <h1 className="text-3xl font-semibold tracking-tight">
-          Hi, {user.name}
-        </h1>
-        <p className="text-muted-foreground">
-          Your bookings will appear here once online booking opens.
-        </p>
-      </div>
-    );
-  }
+  if (user.role !== "OWNER") redirect("/dashboard/bookings");
 
   const businesses = await listBusinesses(user.id);
 

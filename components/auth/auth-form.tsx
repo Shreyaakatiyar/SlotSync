@@ -26,7 +26,13 @@ const ROLE_OPTIONS = [
   { value: "OWNER", label: "Manage a business" },
 ] as const;
 
-export function AuthForm({ mode }: { mode: Mode }) {
+export function AuthForm({
+  mode,
+  redirectTo = "/dashboard",
+}: {
+  mode: Mode;
+  redirectTo?: string;
+}) {
   const router = useRouter();
   const isSignup = mode === "signup";
   const [role, setRole] = useState<"CUSTOMER" | "OWNER">("CUSTOMER");
@@ -81,7 +87,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
         return;
       }
 
-      router.push("/dashboard");
+      router.push(redirectTo);
       router.refresh();
     } catch {
       setFormError("Network error. Check your connection and try again.");
@@ -193,7 +199,11 @@ export function AuthForm({ mode }: { mode: Mode }) {
           <p className="text-muted-foreground text-sm">
             {isSignup ? "Already have an account? " : "New to SlotSync? "}
             <Link
-              href={isSignup ? "/login" : "/signup"}
+              href={`${isSignup ? "/login" : "/signup"}${
+                redirectTo !== "/dashboard"
+                  ? `?next=${encodeURIComponent(redirectTo)}`
+                  : ""
+              }`}
               className="text-foreground font-medium underline-offset-4 hover:underline"
             >
               {isSignup ? "Log in" : "Create an account"}

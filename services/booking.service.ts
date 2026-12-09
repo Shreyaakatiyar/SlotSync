@@ -118,3 +118,30 @@ export async function cancelBooking(bookingId: string, customerId: string) {
     select: bookingSelect,
   });
 }
+
+// Splits a customer's bookings into "upcoming" and "history" for the bookings page.
+export async function getMyBookingGroups(customerId: string) {
+  const bookings = await listMyBookings(customerId);
+  const now = Date.now();
+
+  const isActive = (status: string) =>
+    status === "CONFIRMED" || status === "PENDING_PAYMENT";
+
+  const upcoming = bookings
+    .filter(
+      (booking) => isActive(booking.status) && booking.endsAt.getTime() > now,
+    )
+    // A booking that has already started can't be cancelled any more.
+    .map((booking) => ({
+      ...booking,
+      canCancel: booking.startsAt.getTime() > now,
+    }))
+    .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+
+  const upcomingIds = new Set(upcoming.map((booking) => booking.id));
+  const history = bookings
+    .filter((booking) => !upcomingIds.has(booking.id))
+    .map((booking) => ({ ...booking, canCancel: false }));
+
+  return { upcoming, history };
+}
