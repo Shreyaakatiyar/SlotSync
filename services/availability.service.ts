@@ -1,4 +1,5 @@
 import { DateTime } from "luxon";
+import type { PrismaClient } from "@/generated/prisma/client";
 import { ApiError } from "@/lib/api/errors";
 import { prisma } from "@/lib/prisma";
 import { generateSlots } from "@/lib/slots";
@@ -6,6 +7,71 @@ import { generateSlots } from "@/lib/slots";
 export const MAX_ADVANCE_DAYS = 60;
 
 const ACTIVE_STATUSES = ["PENDING_PAYMENT", "CONFIRMED"] as const;
+
+export type Db = Pick<PrismaClient, "workingHours" | "booking" | "blockedDate">;
+
+export type SlotContext = {
+  businessId: string;
+  timezone: string;
+  service: { id: string; durationMinutes: number; bufferMinutes: number };
+};
+
+export async function loadSlotsForDay(
+  db: Db,
+  context: SlotContext,
+  date: string,
+) {
+  const { businessId, timezone, service } = context;
+
+  const dayStart = DateTime.fromISO(date, { zone: timezone }).startOf("day");
+  if (!dayStart.isValid) throw new ApiError(400, "Invalid date");
+
+  const today = DateTime.now().setZone(timezone).startOf("day");
+  if (dayStart.toMillis() < today.toMillis()) {
+    throw new ApiError(400, "That date is in the past");
+  }
+  if (dayStart.toMillis() > today.plus({ days: MAX_ADVANCE_DAYS }).toMillis()) {
+    throw new ApiError(
+      400,
+      `Bookings open up to ${MAX_ADVANCE_DAYS} days ahead`,
+    );
+  }
+
+  const dayEnd = dayStart.plus({ days: 1 });
+
+  const [workingHours, bookings, blocked] = await Promise.all([
+    db.workingHours.findMany({
+      where: { businessId },
+      select: { dayOfWeek: true, startMinute: true, endMinute: true },
+    }),
+    db.booking.findMany({
+      where: {
+        serviceId: service.id,
+        status: { in: [...ACTIVE_STATUSES] },
+        startsAt: { lt: dayEnd.toJSDate() },
+        endsAt: {
+          gt: dayStart.minus({ minutes: service.bufferMinutes }).toJSDate(),
+        },
+      },
+      select: { startsAt: true, endsAt: true },
+    }),
+    db.blockedDate.findFirst({
+      where: { businessId, date: new Date(`${date}T00:00:00.000Z`) },
+      select: { id: true },
+    }),
+  ]);
+
+  return generateSlots({
+    date,
+    timezone,
+    workingHours,
+    durationMinutes: service.durationMinutes,
+    bufferMinutes: service.bufferMinutes,
+    bookings,
+    isBlocked: Boolean(blocked),
+    now: new Date(),
+  });
+}
 
 export async function getAvailability(
   slug: string,
@@ -31,59 +97,11 @@ export async function getAvailability(
   });
   if (!service) throw new ApiError(404, "Service not found");
 
-  const dayStart = DateTime.fromISO(date, { zone: business.timezone }).startOf(
-    "day",
-  );
-  if (!dayStart.isValid) throw new ApiError(400, "Invalid date");
-
-  const today = DateTime.now().setZone(business.timezone).startOf("day");
-  if (dayStart.toMillis() < today.toMillis()) {
-    throw new ApiError(400, "That date is in the past");
-  }
-  if (dayStart.toMillis() > today.plus({ days: MAX_ADVANCE_DAYS }).toMillis()) {
-    throw new ApiError(
-      400,
-      `Bookings open up to ${MAX_ADVANCE_DAYS} days ahead`,
-    );
-  }
-
-  const dayEnd = dayStart.plus({ days: 1 });
-
-  const [workingHours, bookings, blocked] = await Promise.all([
-    prisma.workingHours.findMany({
-      where: { businessId: business.id },
-      select: { dayOfWeek: true, startMinute: true, endMinute: true },
-    }),
-    prisma.booking.findMany({
-      where: {
-        serviceId: service.id,
-        status: { in: [...ACTIVE_STATUSES] },
-        startsAt: { lt: dayEnd.toJSDate() },
-        endsAt: {
-          gt: dayStart.minus({ minutes: service.bufferMinutes }).toJSDate(),
-        },
-      },
-      select: { startsAt: true, endsAt: true },
-    }),
-    prisma.blockedDate.findFirst({
-      where: {
-        businessId: business.id,
-        date: new Date(`${date}T00:00:00.000Z`),
-      },
-      select: { id: true },
-    }),
-  ]);
-
-  const slots = generateSlots({
+  const slots = await loadSlotsForDay(
+    prisma,
+    { businessId: business.id, timezone: business.timezone, service },
     date,
-    timezone: business.timezone,
-    workingHours,
-    durationMinutes: service.durationMinutes,
-    bufferMinutes: service.bufferMinutes,
-    bookings,
-    isBlocked: Boolean(blocked),
-    now: new Date(),
-  });
+  );
 
   return {
     date,
