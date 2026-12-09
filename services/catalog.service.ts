@@ -5,6 +5,7 @@ import type {
   UpdateServiceInput,
 } from "@/lib/validations/business";
 import { getOwnedBusiness } from "./business.service";
+import { invalidateAvailability } from "@/lib/cache";
 
 export async function listServices(businessId: string, ownerId: string) {
   await getOwnedBusiness(businessId, ownerId);
@@ -29,7 +30,7 @@ export async function updateService(
   ownerId: string,
   input: UpdateServiceInput,
 ) {
-  await getOwnedBusiness(businessId, ownerId);
+  const business = await getOwnedBusiness(businessId, ownerId);
 
   const result = await prisma.service.updateMany({
     where: { id: serviceId, businessId },
@@ -37,6 +38,7 @@ export async function updateService(
   });
   if (result.count === 0) throw new ApiError(404, "Service not found");
 
+  await invalidateAvailability(business.slug);
   return prisma.service.findUniqueOrThrow({ where: { id: serviceId } });
 }
 

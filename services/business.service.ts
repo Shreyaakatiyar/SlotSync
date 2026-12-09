@@ -6,6 +6,7 @@ import type {
   CreateBusinessInput,
   UpdateBusinessInput,
 } from "@/lib/validations/business";
+import { invalidateAvailability } from "@/lib/cache";
 
 export async function createBusiness(
   ownerId: string,
@@ -57,8 +58,14 @@ export async function updateBusiness(
   ownerId: string,
   input: UpdateBusinessInput,
 ) {
-  await getOwnedBusiness(businessId, ownerId);
-  return prisma.business.update({ where: { id: businessId }, data: input });
+  const existing = await getOwnedBusiness(businessId, ownerId);
+  const updated = await prisma.business.update({
+    where: { id: businessId },
+    data: input,
+  });
+
+  await invalidateAvailability(existing.slug);
+  return updated;
 }
 
 export async function getPublicBusiness(slug: string) {

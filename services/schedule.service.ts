@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import type { WorkingHoursInput } from "@/lib/validations/business";
 import { getOwnedBusiness } from "./business.service";
+import { invalidateAvailability } from "@/lib/cache";
 
 export async function getWorkingHours(businessId: string, ownerId: string) {
   await getOwnedBusiness(businessId, ownerId);
@@ -15,7 +16,7 @@ export async function replaceWorkingHours(
   ownerId: string,
   input: WorkingHoursInput,
 ) {
-  await getOwnedBusiness(businessId, ownerId);
+  const business = await getOwnedBusiness(businessId, ownerId);
 
   await prisma.$transaction([
     prisma.workingHours.deleteMany({ where: { businessId } }),
@@ -24,5 +25,6 @@ export async function replaceWorkingHours(
     }),
   ]);
 
+  await invalidateAvailability(business.slug);
   return getWorkingHours(businessId, ownerId);
 }

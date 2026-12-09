@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import type { CreateBookingInput } from "@/lib/validations/booking";
 import { loadSlotsForDay } from "./availability.service";
 import { isExclusionViolation } from "@/lib/db-errors";
+import { invalidateAvailability } from "@/lib/cache";
 
 const bookingSelect = {
   id: true,
@@ -30,7 +31,7 @@ export async function createBooking(
       bufferMinutes: true,
       priceMinor: true,
       currency: true,
-      business: { select: { timezone: true } },
+      business: { select: { timezone: true, slug: true } },
     },
   });
   if (!service) throw new ApiError(404, "Service not found");
@@ -44,7 +45,7 @@ export async function createBooking(
   const context = { businessId: service.businessId, timezone, service };
 
   try {
-    return await prisma.$transaction(async (tx) => {
+    const booking = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Service" WHERE id = ${service.id} FOR UPDATE`;
 
       const slots = await loadSlotsForDay(tx, context, date);
@@ -71,6 +72,9 @@ export async function createBooking(
         select: bookingSelect,
       });
     }, TX_OPTIONS);
+
+    await invalidateAvailability(service.business.slug);
+    return booking;
   } catch (error) {
     if (isExclusionViolation(error)) {
       throw new ApiError(409, "Sorry, that slot has just been taken");
@@ -95,6 +99,7 @@ export function listMyBookings(customerId: string) {
 export async function cancelBooking(bookingId: string, customerId: string) {
   const booking = await prisma.booking.findFirst({
     where: { id: bookingId, customerId },
+    include: { business: { select: { slug: true } } },
   });
   if (!booking) throw new ApiError(404, "Booking not found");
 
@@ -112,14 +117,16 @@ export async function cancelBooking(bookingId: string, customerId: string) {
     );
   }
 
-  return prisma.booking.update({
+  const cancelled = await prisma.booking.update({
     where: { id: booking.id },
     data: { status: "CANCELLED", cancelledAt: new Date() },
     select: bookingSelect,
   });
+
+  await invalidateAvailability(booking.business.slug);
+  return cancelled;
 }
 
-// Splits a customer's bookings into "upcoming" and "history" for the bookings page.
 export async function getMyBookingGroups(customerId: string) {
   const bookings = await listMyBookings(customerId);
   const now = Date.now();
@@ -131,7 +138,6 @@ export async function getMyBookingGroups(customerId: string) {
     .filter(
       (booking) => isActive(booking.status) && booking.endsAt.getTime() > now,
     )
-    // A booking that has already started can't be cancelled any more.
     .map((booking) => ({
       ...booking,
       canCancel: booking.startsAt.getTime() > now,

@@ -3,6 +3,7 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { ApiError } from "@/lib/api/errors";
 import { prisma } from "@/lib/prisma";
 import { generateSlots } from "@/lib/slots";
+import { withAvailabilityCache } from "@/lib/cache";
 
 export const MAX_ADVANCE_DAYS = 60;
 
@@ -73,7 +74,7 @@ export async function loadSlotsForDay(
   });
 }
 
-export async function getAvailability(
+async function computeAvailability(
   slug: string,
   serviceId: string,
   date: string,
@@ -114,4 +115,11 @@ export async function getAvailability(
       available: slot.available,
     })),
   };
+}
+
+// The public availability endpoint: same answer as before, served from Redis when possible.
+export function getAvailability(slug: string, serviceId: string, date: string) {
+  return withAvailabilityCache(slug, serviceId, date, () =>
+    computeAvailability(slug, serviceId, date),
+  );
 }

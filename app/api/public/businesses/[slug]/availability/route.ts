@@ -11,8 +11,12 @@ export async function GET(request: Request, { params }: Context) {
     const query = availabilityQuerySchema.parse(
       Object.fromEntries(new URL(request.url).searchParams),
     );
-    const result = await getAvailability(slug, query.serviceId, query.date);
-    return NextResponse.json(result);
+    const { data, cache } = await getAvailability(
+      slug,
+      query.serviceId,
+      query.date,
+    );
+    return NextResponse.json(data, { headers: { "X-Cache": cache } });
   } catch (error) {
     return handleApiError(error);
   }
